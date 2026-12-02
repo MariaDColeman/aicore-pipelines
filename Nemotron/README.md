@@ -21,9 +21,14 @@ Ran locally on CPU (4 cores) with the same settings as the image: loads in secon
 
 ## Which resource plan
 
-Default is **`infer.s`** (1 GPU) with the `0.1-gpu` image. The model is designed for GPUs.
-CPU works but is slow: set the plan to a CPU plan with **at least 8 GB RAM**, the image to
-`ghcr.io/mariadcoleman/nemotron-aicore:0.1-cpu`, and `LLAMA_ARG_N_GPU_LAYERS` to `"0"`.
+Two executables in the same `nemotron` scenario:
+
+| Executable | File | Plan | Notes |
+|---|---|---|---|
+| `nemotron-serving` | `nemotron-serving.yaml` | `infer.s` (GPU) | Fast. Model is designed for GPUs. |
+| `nemotron-serving-cpu` | `nemotron-serving-cpu.yaml` | `basic.8x` (CPU) | Needs **≥ 8 GB RAM** (uses ~5.3 GB; does not load in 4 GB). ~3 tokens/s on 2 cores, faster with more. |
+
+If your instance doesn't offer one of these plans, change the `ai.sap.com/resourcePlan` line.
 
 ## Deploy in AI Launchpad
 

@@ -1,0 +1,39 @@
+# CPU-only variant of nemotron-serving. Same scenario, separate executable, so both can run side by side.
+# Needs a resource plan with at least 8 GB RAM (tested: ~5.3 GB used, fails to load in 4 GB).
+apiVersion: ai.sap.com/v1alpha1
+kind: ServingTemplate
+metadata:
+  name: nemotron-serving-cpu # Executable ID
+  annotations:
+    scenarios.ai.sap.com/description: "NVIDIA Nemotron 3.5 Bolt E4B small language model (OpenAI-compatible chat API via llama.cpp)"
+    scenarios.ai.sap.com/name: "nemotron"
+    executables.ai.sap.com/description: "Serves Nemotron 3.5 Bolt E4B on CPU behind /v1/chat/completions"
+    executables.ai.sap.com/name: "nemotron-serving-cpu"
+  labels:
+    scenarios.ai.sap.com/id: "nemotron"
+    ai.sap.com/version: "0.1.0"
+spec:
+  template:
+    apiVersion: "serving.kserve.io/v1beta1"
+    metadata:
+      annotations: |
+        autoscaling.knative.dev/metric: concurrency
+        autoscaling.knative.dev/target: 1
+        autoscaling.knative.dev/targetBurstCapacity: 0
+      labels: |
+        ai.sap.com/resourcePlan: basic.8x
+    spec: |
+      predictor:
+        minReplicas: 1
+        maxReplicas: 1
+        containers:
+          - name: kserve-container
+            image: ghcr.io/mariadcoleman/nemotron-aicore:0.1-cpu
+            ports:
+              - containerPort: 8080
+                protocol: TCP
+            env:
+              - name: LLAMA_ARG_N_GPU_LAYERS
+                value: "0"
+              - name: LLAMA_ARG_CTX_SIZE
+                value: "8192"
