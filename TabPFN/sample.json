@@ -1,0 +1,10 @@
+{
+  "task": "classification",
+  "columns": ["amount", "region", "days_late"],
+  "train": {
+    "X": [[100, "EU", 0], [5000, "US", 30], [120, "EU", 2], [7000, "US", 45],
+          [90, "APJ", 1], [6500, "APJ", 60], [150, "EU", 0], [8000, "US", 50]],
+    "y": ["ok", "risk", "ok", "risk", "ok", "risk", "ok", "risk"]
+  },
+  "X": [[110, "EU", 1], [7200, "US", 40]]
+}
