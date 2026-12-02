@@ -1,0 +1,37 @@
+apiVersion: ai.sap.com/v1alpha1
+kind: ServingTemplate
+metadata:
+  name: tabpfn-serving # Executable ID
+  annotations:
+    scenarios.ai.sap.com/description: "TabPFN v2 tabular foundation model (in-context classification/regression)"
+    scenarios.ai.sap.com/name: "tabpfn"
+    executables.ai.sap.com/description: "Serves TabPFN v2 behind /v1/predict"
+    executables.ai.sap.com/name: "tabpfn-serving"
+  labels:
+    scenarios.ai.sap.com/id: "tabpfn"
+    ai.sap.com/version: "0.1.0"
+spec:
+  template:
+    apiVersion: "serving.kserve.io/v1beta1"
+    metadata:
+      annotations: |
+        autoscaling.knative.dev/metric: concurrency
+        autoscaling.knative.dev/target: 1
+        autoscaling.knative.dev/targetBurstCapacity: 0
+      labels: |
+        ai.sap.com/resourcePlan: basic
+    spec: |
+      predictor:
+        imagePullSecrets:
+          - name: docker-registry-secret   # name of the registry secret you create in AI Core
+        minReplicas: 1
+        maxReplicas: 1
+        containers:
+          - name: kserve-container
+            image: docker.io/YOUR_DOCKER_USER/tabpfn-aicore:0.1
+            ports:
+              - containerPort: 9001
+                protocol: TCP
+            env:
+              - name: MAX_TRAIN_ROWS
+                value: "3000"
