@@ -11,6 +11,11 @@ metadata:
     scenarios.ai.sap.com/id: "nemotron"
     ai.sap.com/version: "0.1.0"
 spec:
+  inputs:
+    parameters:
+      - name: resourcePlan   # pick the AI Core resource plan when creating the configuration
+        type: string
+        default: "infer.s"
   template:
     apiVersion: "serving.kserve.io/v1beta1"
     metadata:
@@ -18,8 +23,9 @@ spec:
         autoscaling.knative.dev/metric: concurrency
         autoscaling.knative.dev/target: 1
         autoscaling.knative.dev/targetBurstCapacity: 0
+        serving.knative.dev/progress-deadline: "1800s"
       labels: |
-        ai.sap.com/resourcePlan: infer.s
+        ai.sap.com/resourcePlan: "{{inputs.parameters.resourcePlan}}"
     spec: |
       predictor:
         minReplicas: 1

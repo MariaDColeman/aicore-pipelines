@@ -28,7 +28,11 @@ Two executables in the same `nemotron` scenario:
 | `nemotron-serving` | `nemotron-serving.yaml` | `infer.s` (GPU) | Fast. Model is designed for GPUs. |
 | `nemotron-serving-cpu` | `nemotron-serving-cpu.yaml` | `basic.8x` (CPU) | Needs **≥ 8 GB RAM** (uses ~5.3 GB; does not load in 4 GB). ~3 tokens/s on 2 cores, faster with more. |
 
-If your instance doesn't offer one of these plans, change the `ai.sap.com/resourcePlan` line.
+The plan is a **configuration parameter** (`resourcePlan`): when creating the configuration in AI Launchpad, the
+parameters page lets you type any plan your instance offers, so no Git change is needed to try another plan.
+
+Both templates allow **30 minutes** for the first start (`serving.knative.dev/progress-deadline`), because the image is
+~7 GB. Without it AI Core gives up after ~10 min with `ProgressDeadlineExceeded: Initial scale was never achieved`.
 
 ## Deploy in AI Launchpad
 
