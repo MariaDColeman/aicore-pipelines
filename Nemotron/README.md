@@ -31,8 +31,8 @@ Two executables in the same `nemotron` scenario:
 The plan is a **configuration parameter** (`resourcePlan`): when creating the configuration in AI Launchpad, the
 parameters page lets you type any plan your instance offers, so no Git change is needed to try another plan.
 
-Both templates allow **30 minutes** for the first start (`serving.knative.dev/progress-deadline`), because the image is
-~7 GB. Without it AI Core gives up after ~10 min with `ProgressDeadlineExceeded: Initial scale was never achieved`.
+If a deployment ends with `ProgressDeadlineExceeded: Initial scale was never achieved` and an empty `containers`
+list (AI Core waits ~1 hour), the server never got a machine: usually the resource plan isn't available to the tenant.
 
 ## Deploy in AI Launchpad
 

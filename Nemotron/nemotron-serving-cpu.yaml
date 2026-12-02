@@ -25,7 +25,6 @@ spec:
         autoscaling.knative.dev/metric: concurrency
         autoscaling.knative.dev/target: 1
         autoscaling.knative.dev/targetBurstCapacity: 0
-        serving.knative.dev/progress-deadline: "1800s"
       labels: |
         ai.sap.com/resourcePlan: "{{inputs.parameters.resourcePlan}}"
     spec: |
