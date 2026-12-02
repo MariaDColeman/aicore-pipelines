@@ -1,0 +1,32 @@
+# Builds the TabPFN server image and publishes it to GitHub's container registry
+# (ghcr.io/mariadcoleman/tabpfn-aicore). Runs whenever TabPFN/ changes, or manually
+# from the Actions tab ("Run workflow").
+name: Build TabPFN image
+
+on:
+  push:
+    paths: ["TabPFN/**", ".github/workflows/tabpfn-image.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: TabPFN
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/mariadcoleman/tabpfn-aicore:0.1
+            ghcr.io/mariadcoleman/tabpfn-aicore:sha-${{ github.sha }}

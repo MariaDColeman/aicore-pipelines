@@ -1,5 +1,4 @@
-# Build:  docker build --platform linux/amd64 -t docker.io/<you>/tabpfn-aicore:0.1 .
-# Push:   docker push docker.io/<you>/tabpfn-aicore:0.1
+# Built automatically by .github/workflows/tabpfn-image.yml (no local Docker needed).
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 MODEL_DIR=/app/models HOME=/app \

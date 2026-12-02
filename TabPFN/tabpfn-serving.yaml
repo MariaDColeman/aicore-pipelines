@@ -19,16 +19,14 @@ spec:
         autoscaling.knative.dev/target: 1
         autoscaling.knative.dev/targetBurstCapacity: 0
       labels: |
-        ai.sap.com/resourcePlan: basic
+        ai.sap.com/resourcePlan: starter
     spec: |
       predictor:
-        imagePullSecrets:
-          - name: docker-registry-secret   # name of the registry secret you create in AI Core
         minReplicas: 1
         maxReplicas: 1
         containers:
           - name: kserve-container
-            image: docker.io/YOUR_DOCKER_USER/tabpfn-aicore:0.1
+            image: ghcr.io/mariadcoleman/tabpfn-aicore:0.1
             ports:
               - containerPort: 9001
                 protocol: TCP
