@@ -1,0 +1,38 @@
+apiVersion: ai.sap.com/v1alpha1
+kind: ServingTemplate
+metadata:
+  name: nemotron-serving # Executable ID
+  annotations:
+    scenarios.ai.sap.com/description: "NVIDIA Nemotron 3.5 Bolt E4B small language model (OpenAI-compatible chat API via llama.cpp)"
+    scenarios.ai.sap.com/name: "nemotron"
+    executables.ai.sap.com/description: "Serves Nemotron 3.5 Bolt E4B behind /v1/chat/completions"
+    executables.ai.sap.com/name: "nemotron-serving"
+  labels:
+    scenarios.ai.sap.com/id: "nemotron"
+    ai.sap.com/version: "0.1.0"
+spec:
+  template:
+    apiVersion: "serving.kserve.io/v1beta1"
+    metadata:
+      annotations: |
+        autoscaling.knative.dev/metric: concurrency
+        autoscaling.knative.dev/target: 1
+        autoscaling.knative.dev/targetBurstCapacity: 0
+      labels: |
+        ai.sap.com/resourcePlan: infer.s
+    spec: |
+      predictor:
+        minReplicas: 1
+        maxReplicas: 1
+        containers:
+          - name: kserve-container
+            # GPU plan (infer.s and up): use 0.1-gpu.  CPU-only plan: use 0.1-cpu and set N_GPU_LAYERS to "0".
+            image: ghcr.io/mariadcoleman/nemotron-aicore:0.1-gpu
+            ports:
+              - containerPort: 8080
+                protocol: TCP
+            env:
+              - name: LLAMA_ARG_CTX_SIZE
+                value: "16384"
+              - name: LLAMA_ARG_N_GPU_LAYERS
+                value: "999"
