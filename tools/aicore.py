@@ -25,6 +25,8 @@ Commands
   delete <deployment-id>           delete a (stopped) deployment
   test-tabpfn <deployment-id>      send the sample TabPFN request
   chat <deployment-id> "question"  ask a Nemotron deployment
+  quota                            deployment/application/... quotas and current usage
+  probe-plans [plans...]           test which resource plans actually get a machine (tiny TabPFN deployments)
   raw GET|POST|PATCH|DELETE <path> [json]   any other API call, e.g. raw GET /v2/lm/scenarios
 """
 import argparse
@@ -32,6 +34,7 @@ import base64
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -65,7 +68,7 @@ class AICore:
                 self._token = json.load(r)["access_token"]
         return self._token
 
-    def call(self, method, path, body=None, base=None, rg=True, timeout=120):
+    def call(self, method, path, body=None, base=None, rg=True, timeout=120, fatal=True):
         url = (base or self.api_url) + path
         headers = {"Authorization": f"Bearer {self.token()}", "Accept": "application/json"}
         if rg:
@@ -80,6 +83,8 @@ class AICore:
                 text = r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             text = e.read().decode("utf-8", "replace")
+            if not fatal:
+                return {"_http_error": e.code, "_body": text}
             sys.exit(f"HTTP {e.code} from {method} {path}\n{text}")
         return json.loads(text) if text.strip() else {}
 
@@ -230,6 +235,81 @@ def cmd_chat(ai, a):
     print(msg.get("content"))
 
 
+QUOTA_KINDS = ["deployments", "executables", "applications", "repositories", "resourceGroups",
+               "dockerRegistrySecrets"]
+
+
+def cmd_quota(ai, a):
+    for kind in QUOTA_KINDS:
+        resp = ai.call("GET", f"/v2/admin/resourceQuota/{kind}", rg=(kind != "resourceGroups"), fatal=False)
+        print(f"== {kind}")
+        if "_http_error" in resp:
+            print(f"  (HTTP {resp['_http_error']}: {resp['_body'][:200]})")
+        else:
+            pretty(resp)
+
+
+DEFAULT_PROBE_PLANS = ["starter", "basic", "basic.8x", "infer.s", "infer.m", "infer.l"]
+
+
+def _wait_status(ai, dep_id, wanted, timeout_s):
+    end = time.time() + timeout_s
+    status = None
+    while time.time() < end:
+        status = ai.get(f"/v2/lm/deployments/{dep_id}").get("status")
+        if status in wanted:
+            return status
+        time.sleep(20)
+    return status
+
+
+def _remove_deployment(ai, dep_id):
+    ai.call("PATCH", f"/v2/lm/deployments/{dep_id}", {"targetStatus": "STOPPED"}, fatal=False)
+    _wait_status(ai, dep_id, {"STOPPED", "DEAD"}, 300)
+    ai.call("DELETE", f"/v2/lm/deployments/{dep_id}", fatal=False)
+
+
+def cmd_probe_plans(ai, a):
+    plans = a.plans or DEFAULT_PROBE_PLANS
+    existing = {c["name"]: c["id"] for c in resources(ai.get("/v2/lm/configurations"))}
+    print(f"Probing {len(plans)} plan(s), one at a time, up to {a.minutes} min each. "
+          "Each probe deploys the small TabPFN image, then stops and deletes it.\n")
+    results = []
+    for plan in plans:
+        name = f"probe-{plan.replace('.', '-')}"
+        cfg = existing.get(name)
+        if not cfg:
+            resp = ai.call("POST", "/v2/lm/configurations", {
+                "name": name, "scenarioId": "tabpfn", "executableId": "tabpfn-serving-flex",
+                "parameterBindings": [{"key": "resourcePlan", "value": plan}],
+                "inputArtifactBindings": []}, fatal=False)
+            if "_http_error" in resp:
+                results.append((plan, f"config rejected: HTTP {resp['_http_error']} {resp['_body'][:150]}"))
+                print(f"{plan:10} config rejected: {resp['_body'][:150]}")
+                continue
+            cfg = resp["id"]
+        resp = ai.call("POST", "/v2/lm/deployments", {"configurationId": cfg}, fatal=False)
+        if "_http_error" in resp:
+            results.append((plan, f"deployment rejected: HTTP {resp['_http_error']} {resp['_body'][:150]}"))
+            print(f"{plan:10} deployment rejected: {resp['_body'][:150]}")
+            continue
+        dep = resp["id"]
+        print(f"{plan:10} deployment {dep} created, waiting...", flush=True)
+        status = _wait_status(ai, dep, {"RUNNING", "DEAD"}, a.minutes * 60)
+        verdict = {"RUNNING": "AVAILABLE (got a machine and started)",
+                   "DEAD": "FAILED (see status/logs; may be plan not permitted)"}.get(
+            status, f"NOT SCHEDULED within {a.minutes} min (status {status}): likely no capacity/entitlement")
+        results.append((plan, verdict))
+        print(f"{plan:10} {verdict}", flush=True)
+        if a.keep and status == "RUNNING":
+            print(f"           kept running: {dep}")
+        else:
+            _remove_deployment(ai, dep)
+    print("\nSummary:")
+    for plan, verdict in results:
+        print(f"  {plan:10} {verdict}")
+
+
 def cmd_raw(ai, a):
     body = json.loads(a.json) if a.json else None
     pretty(ai.call(a.method.upper(), a.path, body))
@@ -272,6 +352,11 @@ def main():
     s.set_defaults(f=cmd_logs)
     s = sub.add_parser("chat"); s.add_argument("id"); s.add_argument("question")
     s.add_argument("--think", action="store_true"); s.set_defaults(f=cmd_chat)
+    sub.add_parser("quota").set_defaults(f=cmd_quota)
+    s = sub.add_parser("probe-plans"); s.add_argument("plans", nargs="*")
+    s.add_argument("--minutes", type=float, default=12, help="how long to wait per plan (default 12)")
+    s.add_argument("--keep", action="store_true", help="leave successful probe deployments running")
+    s.set_defaults(f=cmd_probe_plans)
     s = sub.add_parser("raw"); s.add_argument("method"); s.add_argument("path"); s.add_argument("json", nargs="?")
     s.set_defaults(f=cmd_raw)
 

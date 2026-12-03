@@ -32,6 +32,17 @@ It only talks to your AI Core tenant, using the service key file you point it at
 | Stop / Delete | `python3 aicore.py stop <id>` then `python3 aicore.py delete <id>` |
 | Test TabPFN | `python3 aicore.py test-tabpfn <id>` |
 | Ask Nemotron | `python3 aicore.py chat <id> "your question"` (add `--think` for reasoning) |
+| Quotas + current usage | `python3 aicore.py quota` |
+| Which resource plans really work | `python3 aicore.py probe-plans` (or e.g. `probe-plans basic basic.8x infer.s`) |
 | Anything else | `python3 aicore.py raw GET /v2/lm/scenarios` |
 
 Other resource group: add `--rg <name>` (default `default`).
+
+## probe-plans
+
+The quota API says how many deployments you may have, but not whether a plan actually gets a machine
+(that's what silently failed for Nemotron). `probe-plans` finds out: for each plan it deploys the small TabPFN
+image (executable `tabpfn-serving-flex`), waits up to 12 min (`--minutes`), reports
+**AVAILABLE / NOT SCHEDULED / rejected**, then stops and deletes the probe. One plan at a time, so it never uses
+more than one extra deployment. Default plans: starter, basic, basic.8x, infer.s, infer.m, infer.l
+(~1–1.5 h worst case; pass a shorter list to go faster). Probe configurations stay (named `probe-<plan>`), reused next run.
