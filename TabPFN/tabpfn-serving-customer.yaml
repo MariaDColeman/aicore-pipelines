@@ -1,0 +1,48 @@
+# Customer-specific TabPFN: one shared image, one deployment per customer.
+# Each customer gets its own resource group, object store and history file (context.csv + meta.json).
+# AI Core downloads the bound artifact into /mnt/models before the server starts,
+# so callers only send the rows to score. See TabPFN/CUSTOMERS.md.
+apiVersion: ai.sap.com/v1alpha1
+kind: ServingTemplate
+metadata:
+  name: tabpfn-serving-customer # Executable ID
+  annotations:
+    scenarios.ai.sap.com/description: "TabPFN v2 tabular foundation model (in-context classification/regression)"
+    scenarios.ai.sap.com/name: "tabpfn"
+    executables.ai.sap.com/description: "TabPFN bound to one customer's stored history (artifact customerContext)"
+    executables.ai.sap.com/name: "tabpfn-serving-customer"
+  labels:
+    scenarios.ai.sap.com/id: "tabpfn"
+    ai.sap.com/version: "0.2.0"
+spec:
+  inputs:
+    parameters:
+      - name: resourcePlan
+        type: string
+        default: "starter"
+    artifacts:
+      - name: customerContext
+  template:
+    apiVersion: "serving.kserve.io/v1beta1"
+    metadata:
+      annotations: |
+        autoscaling.knative.dev/metric: concurrency
+        autoscaling.knative.dev/target: 1
+        autoscaling.knative.dev/targetBurstCapacity: 0
+      labels: |
+        ai.sap.com/resourcePlan: "{{inputs.parameters.resourcePlan}}"
+    spec: |
+      predictor:
+        minReplicas: 1
+        maxReplicas: 1
+        containers:
+          - name: kserve-container
+            image: ghcr.io/mariadcoleman/tabpfn-aicore:0.2
+            ports:
+              - containerPort: 9001
+                protocol: TCP
+            env:
+              - name: STORAGE_URI
+                value: "{{inputs.artifacts.customerContext}}"
+              - name: CONTEXT_DIR
+                value: "/mnt/models"

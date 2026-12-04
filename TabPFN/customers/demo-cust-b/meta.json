@@ -1,0 +1,6 @@
+{
+  "customer": "demo-cust-b",
+  "task": "classification",
+  "target": "label",
+  "note": "SYNTHETIC demo data: large orders drive risk"
+}

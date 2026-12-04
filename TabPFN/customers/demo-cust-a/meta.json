@@ -1,0 +1,6 @@
+{
+  "customer": "demo-cust-a",
+  "task": "classification",
+  "target": "label",
+  "note": "SYNTHETIC demo data: late deliveries drive risk"
+}

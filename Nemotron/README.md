@@ -28,7 +28,11 @@ Two executables in the same `nemotron` scenario:
 | `nemotron-serving` | `nemotron-serving.yaml` | `infer.s` (GPU) | Fast. Model is designed for GPUs. |
 | `nemotron-serving-cpu` | `nemotron-serving-cpu.yaml` | `basic.8x` (CPU) | Needs **≥ 8 GB RAM** (uses ~5.3 GB; does not load in 4 GB). ~3 tokens/s on 2 cores, faster with more. |
 
-If your instance doesn't offer one of these plans, change the `ai.sap.com/resourcePlan` line.
+The plan is a **configuration parameter** (`resourcePlan`): when creating the configuration in AI Launchpad, the
+parameters page lets you type any plan your instance offers, so no Git change is needed to try another plan.
+
+If a deployment ends with `ProgressDeadlineExceeded: Initial scale was never achieved` and an empty `containers`
+list (AI Core waits ~1 hour), the server never got a machine: usually the resource plan isn't available to the tenant.
 
 ## Deploy in AI Launchpad
 

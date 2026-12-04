@@ -1,0 +1,11 @@
+{
+  "customer": "demo-cust-b",
+  "display_name": "Demo Customer B (SYNTHETIC: regional utility)",
+  "system_prompt": "You assist the supply chain team of Demo Customer B, a regional electric utility. Their top priority is keeping the grid running: any supplier issue that could delay maintenance or storm-restoration materials is urgent. Be brief and factual.",
+  "labels": {
+    "GRID_CRITICAL_DELAY": "late delivery of anything needed for grid maintenance or outage restoration",
+    "INVOICE_DISPUTE": "wrong, duplicate or unexpected charges",
+    "SAFETY_CONCERN": "possible hazard to workers or the public",
+    "OTHER": "anything else"
+  }
+}

@@ -1,0 +1,45 @@
+# Per-customer NVIDIA Nemotron: one shared image, one deployment per customer (in the customer's resource group).
+# The customer's profile (profile.json, optional adapter.gguf) is bound as the artifact customerProfile;
+# AI Core downloads it to /mnt/models before the container starts. See NemotronCustomer/README.md.
+apiVersion: ai.sap.com/v1alpha1
+kind: ServingTemplate
+metadata:
+  name: nemotron-serving-customer # Executable ID
+  annotations:
+    scenarios.ai.sap.com/description: "NVIDIA Nemotron 3.5 Bolt E4B small language model (OpenAI-compatible chat API via llama.cpp)"
+    scenarios.ai.sap.com/name: "nemotron"
+    executables.ai.sap.com/description: "NVIDIA Nemotron 3 Nano 4B on CPU, one deployment per customer with its own profile"
+    executables.ai.sap.com/name: "nemotron-serving-customer"
+  labels:
+    scenarios.ai.sap.com/id: "nemotron"
+    ai.sap.com/version: "0.2.0"
+spec:
+  inputs:
+    parameters:
+      - name: resourcePlan
+        type: string
+        default: "starter"
+    artifacts:
+      - name: customerProfile
+  template:
+    apiVersion: "serving.kserve.io/v1beta1"
+    metadata:
+      annotations: |
+        autoscaling.knative.dev/metric: concurrency
+        autoscaling.knative.dev/target: 1
+        autoscaling.knative.dev/targetBurstCapacity: 0
+      labels: |
+        ai.sap.com/resourcePlan: "{{inputs.parameters.resourcePlan}}"
+    spec: |
+      predictor:
+        minReplicas: 1
+        maxReplicas: 1
+        containers:
+          - name: kserve-container
+            image: ghcr.io/mariadcoleman/nemotron-customer-aicore:0.1
+            ports:
+              - containerPort: 8080
+                protocol: TCP
+            env:
+              - name: STORAGE_URI
+                value: "{{inputs.artifacts.customerProfile}}"
