@@ -10,6 +10,7 @@ This folder is everything S/4 needs to call your two AI Core deployments:
 | `zcl_nemotron_client.clas.abap` | Nemotron: `chat( )` |
 | `z_tabpfn_demo.prog.abap` | Test program for TabPFN (same sample as the Mac test) |
 | `z_nemotron_demo.prog.abap` | Test program for Nemotron |
+| `z_nemotron_customer_demo.prog.abap` | Same supplier note to two customers' own Nemotron deployments, side by side (see `NemotronCustomer/README.md`) |
 
 No secrets are in the code. The AI Core client ID/secret live in S/4's OAuth configuration (`OA2C_CONFIG`).
 
@@ -128,6 +129,7 @@ Create them in this order (each depends on the ones before). Use package `$TMP` 
 | 4 | `ZCL_NEMOTRON_CLIENT` | Class | `zcl_nemotron_client.clas.abap` |
 | 5 | `Z_TABPFN_DEMO` | Program (*New → ABAP Program*) | `z_tabpfn_demo.prog.abap` |
 | 6 | `Z_NEMOTRON_DEMO` | Program | `z_nemotron_demo.prog.abap` |
+| 7 | `Z_NEMOTRON_CUSTOMER_DEMO` | Program | `z_nemotron_customer_demo.prog.abap` |
 
 **In SAP GUI instead:** classes via **SE24** → enter name → *Create* → then button **Source Code-Based** → replace all
 with the file content → activate. For `ZCX_AICORE` choose class type **Exception Class** (without message class) on

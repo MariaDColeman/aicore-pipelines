@@ -38,8 +38,12 @@ customer-specific deployments (one resource group per customer, see TabPFN/CUSTO
   upload <local-file> <remote-path>  upload a file into --rg's "default" object store
   artifacts                        list registered artifacts in --rg
   register-artifact <name> <url> --scenario S [--kind model|dataset]
-  onboard-customer <rg> <folder>   upload folder's context.csv/meta.json, register, configure, deploy
-  test-customer <id>               score two sample rows against the customer's stored history
+  onboard-customer <rg> <folder> [--model nemotron|tabpfn] [--inline]
+                                   upload the customer's files, register, configure, deploy (default: nemotron)
+                                   --inline: no object store needed, profile goes into the configuration
+  classify <id> ["text"]           Nemotron customer deployment: classify a text (no text: show health/profile)
+  compare "text" RG:ID RG:ID ...   same text to several customers' deployments, side by side
+  test-customer <id>               TabPFN customer deployment: score two sample rows
   raw GET|POST|PATCH|DELETE <path> [json]   any other API call, e.g. raw GET /v2/lm/scenarios
 """
 import argparse
@@ -339,34 +343,77 @@ def cmd_register_artifact(ai, a):
     register_artifact(ai, a.name, a.url, a.scenario, a.kind)
 
 
+MODELS = {  # what onboard-customer deploys for each --model
+    "nemotron": {"scenario": "nemotron", "executable": "nemotron-serving-customer", "input": "customerProfile",
+                 "files": ["profile.json", "adapter.gguf"], "required": "profile.json"},
+    "tabpfn": {"scenario": "tabpfn", "executable": "tabpfn-serving-customer", "input": "customerContext",
+               "files": ["context.csv", "meta.json"], "required": "context.csv"},
+}
+
+
 def cmd_onboard_customer(ai, a):
-    """Resource group -> upload history -> artifact -> configuration -> deployment, for one customer."""
-    rg, folder = a.rg_id, a.folder
-    if not os.path.isfile(os.path.join(folder, "context.csv")):
-        sys.exit(f"{folder} has no context.csv")
+    """Resource group -> upload customer files -> artifact -> configuration -> deployment, for one customer."""
+    rg, folder, m = a.rg_id, a.folder, MODELS[a.model]
+    if not os.path.isfile(os.path.join(folder, m["required"])):
+        sys.exit(f"{folder} has no {m['required']}")
     create_rg(ai, rg, a.customer or rg)
     ai.rg = rg  # everything below happens inside the customer's resource group
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    if a.inline:  # no object store: profile goes into the configuration itself
+        if a.model != "nemotron":
+            sys.exit("--inline only works with --model nemotron")
+        with open(os.path.join(folder, "profile.json"), "rb") as f:
+            profile = json.dumps(json.load(f), separators=(",", ":")).encode()
+        cfg = ai.call("POST", "/v2/lm/configurations", {
+            "name": f"{rg}-nemotron-inline-{stamp}", "scenarioId": "nemotron",
+            "executableId": "nemotron-serving-customer-inline",
+            "parameterBindings": [{"key": "resourcePlan", "value": a.plan},
+                                  {"key": "profileBase64", "value": base64.b64encode(profile).decode()}],
+            "inputArtifactBindings": []})
+        print(f"  configuration -> {cfg['id']}")
+        dep = ai.call("POST", "/v2/lm/deployments", {"configurationId": cfg["id"]})
+        print(f"  deployment -> {dep['id']}\n\nWatch it: python3 tools/aicore.py --rg {rg} status {dep['id']}\n"
+              f"Then:     python3 tools/aicore.py --rg {rg} classify {dep['id']} \"some supplier note\"")
+        return
     stores = [s["name"] for s in resources(ai.get("/v2/admin/objectStoreSecrets"))]
     if "default" not in stores:
         sys.exit(f"Resource group {rg} has no object store named 'default'. Create it first:\n"
                  f"  python3 tools/aicore.py --rg {rg} create-object-store --bucket <bucket> --region us-gov-west-1 "
-                 f"--prefix customers/{rg}")
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    remote = f"tabpfn-context/{stamp}"
-    for f in ("context.csv", "meta.json"):
+                 f"--prefix customers/{rg}\nor skip the object store with --inline (Nemotron only, no LoRA adapter)")
+    remote = f"{a.model}-customer/{stamp}"
+    for f in m["files"]:
         if os.path.isfile(os.path.join(folder, f)):
             upload_file(ai, os.path.join(folder, f), f"{remote}/{f}")
-    url = f"ai://default/{remote}"
-    art = register_artifact(ai, f"{rg}-context-{stamp}", url, "tabpfn", "dataset",
-                            f"Customer history for {rg}, uploaded {stamp}")
+    art = register_artifact(ai, f"{rg}-{a.model}-{stamp}", f"ai://default/{remote}", m["scenario"],
+                            "model" if a.model == "nemotron" else "dataset",
+                            f"{a.model} customer files for {rg}, uploaded {stamp}")
     cfg = ai.call("POST", "/v2/lm/configurations", {
-        "name": f"{rg}-tabpfn-{stamp}", "scenarioId": "tabpfn", "executableId": "tabpfn-serving-customer",
+        "name": f"{rg}-{a.model}-{stamp}", "scenarioId": m["scenario"], "executableId": m["executable"],
         "parameterBindings": [{"key": "resourcePlan", "value": a.plan}],
-        "inputArtifactBindings": [{"key": "customerContext", "artifactId": art}]})
+        "inputArtifactBindings": [{"key": m["input"], "artifactId": art}]})
     print(f"  configuration -> {cfg['id']}")
     dep = ai.call("POST", "/v2/lm/deployments", {"configurationId": cfg["id"]})
+    test = "classify" if a.model == "nemotron" else "test-customer"
     print(f"  deployment -> {dep['id']}\n\nWatch it: python3 tools/aicore.py --rg {rg} status {dep['id']}\n"
-          f"Then:     python3 tools/aicore.py --rg {rg} test-customer {dep['id']}")
+          f"Then:     python3 tools/aicore.py --rg {rg} {test} {dep['id']}" + (' "some supplier note"' if test == "classify" else ""))
+
+
+def cmd_classify(ai, a):
+    base = deployment_url(ai, a.id)
+    if not a.text:
+        pretty(ai.call("GET", "/v1/health", base=base))
+        return
+    pretty(ai.call("POST", "/v1/classify", {"text": a.text}, base=base, timeout=600))
+
+
+def cmd_compare(ai, a):
+    """Send the same text to several customers' deployments: --rg is ignored, each target is RG:DEPLOYMENT_ID."""
+    for target in a.targets:
+        rg, _, dep = target.partition(":")
+        ai.rg = rg
+        t = time.time()
+        r = ai.call("POST", "/v1/classify", {"text": a.text}, base=deployment_url(ai, dep), timeout=600, fatal=False)
+        print(f"  {rg:<20} {r.get('label', r)}   ({time.time() - t:.0f}s)")
 
 
 def cmd_test_customer(ai, a):
@@ -514,8 +561,14 @@ def main():
     s.add_argument("--scenario", required=True); s.add_argument("--kind", default="dataset")
     s.set_defaults(f=cmd_register_artifact)
     s = sub.add_parser("onboard-customer"); s.add_argument("rg_id"); s.add_argument("folder")
+    s.add_argument("--model", choices=sorted(MODELS), default="nemotron")
     s.add_argument("--customer"); s.add_argument("--plan", default="starter")
+    s.add_argument("--inline", action="store_true", help="Nemotron: put the profile in the configuration (no bucket)")
     s.set_defaults(f=cmd_onboard_customer)
+    s = sub.add_parser("classify"); s.add_argument("id"); s.add_argument("text", nargs="?")
+    s.set_defaults(f=cmd_classify)
+    s = sub.add_parser("compare"); s.add_argument("text"); s.add_argument("targets", nargs="+", metavar="RG:DEPLOYMENT_ID")
+    s.set_defaults(f=cmd_compare)
     s = sub.add_parser("test-customer"); s.add_argument("id"); s.set_defaults(f=cmd_test_customer)
     s = sub.add_parser("raw"); s.add_argument("method"); s.add_argument("path"); s.add_argument("json", nargs="?")
     s.set_defaults(f=cmd_raw)

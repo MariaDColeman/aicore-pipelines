@@ -65,7 +65,7 @@ python3 tools/aicore.py --rg demo-cust-a create-object-store \
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 
 # 3) Upload history, register artifact, create configuration, deploy (one command)
-python3 tools/aicore.py onboard-customer demo-cust-a TabPFN/customers/demo-cust-a
+python3 tools/aicore.py onboard-customer demo-cust-a TabPFN/customers/demo-cust-a --model tabpfn
 
 # 4) Wait for RUNNING (starter plan: ~5 min), then test
 python3 tools/aicore.py --rg demo-cust-a deployments

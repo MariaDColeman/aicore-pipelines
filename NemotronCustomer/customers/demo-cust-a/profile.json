@@ -1,0 +1,12 @@
+{
+  "customer": "demo-cust-a",
+  "display_name": "Demo Customer A (SYNTHETIC: defense manufacturer)",
+  "system_prompt": "You assist the procurement team of Demo Customer A, a U.S. defense manufacturer. Export-controlled technical data (drawings, specifications, CAD models) may not be shared with or routed through foreign persons or offices without an approved export license. Flag anything that could involve that. Be brief and factual.",
+  "labels": {
+    "EXPORT_CONTROL_REVIEW": "technical data, drawings or specs could go to a foreign person, office or country. Takes priority over every other label.",
+    "SCHEDULE_DELAY": "late delivery or schedule slip",
+    "INVOICE_DISPUTE": "wrong, duplicate or unexpected charges",
+    "QUALITY_NONCONFORMANCE": "defects, failed inspection, wrong material",
+    "OTHER": "anything else"
+  }
+}

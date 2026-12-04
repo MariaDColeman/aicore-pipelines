@@ -1,0 +1,46 @@
+# Same as nemotron-serving-customer, but the customer's profile.json is passed (base64-encoded, so quotes can't break the YAML) as the parameter
+# profileBase64, so no object store (S3 bucket) is needed. No LoRA adapter in this variant.
+# See NemotronCustomer/README.md.
+apiVersion: ai.sap.com/v1alpha1
+kind: ServingTemplate
+metadata:
+  name: nemotron-serving-customer-inline # Executable ID
+  annotations:
+    scenarios.ai.sap.com/description: "NVIDIA Nemotron 3.5 Bolt E4B small language model (OpenAI-compatible chat API via llama.cpp)"
+    scenarios.ai.sap.com/name: "nemotron"
+    executables.ai.sap.com/description: "NVIDIA Nemotron 3 Nano 4B on CPU, one deployment per customer, profile passed as a parameter (no object store needed)"
+    executables.ai.sap.com/name: "nemotron-serving-customer-inline"
+  labels:
+    scenarios.ai.sap.com/id: "nemotron"
+    ai.sap.com/version: "0.2.0"
+spec:
+  inputs:
+    parameters:
+      - name: resourcePlan
+        type: string
+        default: "starter"
+      - name: profileBase64
+        type: string
+        default: ""
+  template:
+    apiVersion: "serving.kserve.io/v1beta1"
+    metadata:
+      annotations: |
+        autoscaling.knative.dev/metric: concurrency
+        autoscaling.knative.dev/target: 1
+        autoscaling.knative.dev/targetBurstCapacity: 0
+      labels: |
+        ai.sap.com/resourcePlan: "{{inputs.parameters.resourcePlan}}"
+    spec: |
+      predictor:
+        minReplicas: 1
+        maxReplicas: 1
+        containers:
+          - name: kserve-container
+            image: ghcr.io/mariadcoleman/nemotron-customer-aicore:0.1
+            ports:
+              - containerPort: 8080
+                protocol: TCP
+            env:
+              - name: PROFILE_B64
+                value: "{{inputs.parameters.profileBase64}}"

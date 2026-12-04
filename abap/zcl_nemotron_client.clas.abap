@@ -13,6 +13,16 @@ CLASS zcl_nemotron_client DEFINITION
         finish_reason     TYPE string,
       END OF ty_answer.
 
+    TYPES:
+      BEGIN OF ty_classification,
+        "! Customer whose deployment answered (from its profile)
+        customer   TYPE string,
+        "! One of that customer's labels, or UNRECOGNIZED
+        label      TYPE string,
+        "! Matches the audit line in the AI Core deployment logs
+        request_id TYPE string,
+      END OF ty_classification.
+
     METHODS constructor
       IMPORTING
         iv_deployment_id  TYPE string
@@ -31,6 +41,16 @@ CLASS zcl_nemotron_client DEFINITION
         iv_max_tokens    TYPE i DEFAULT 512
       RETURNING
         VALUE(rs_answer) TYPE ty_answer
+      RAISING
+        zcx_aicore.
+
+    "! Customer-specific deployment (nemotron-serving-customer*): classify a text with the customer's own labels.
+    "! Pass that customer's resource group to the constructor.
+    METHODS classify
+      IMPORTING
+        iv_text          TYPE string
+      RETURNING
+        VALUE(rs_result) TYPE ty_classification
       RAISING
         zcx_aicore.
 
@@ -67,6 +87,20 @@ CLASS zcl_nemotron_client IMPLEMENTATION.
       iv_destination    = iv_destination
       iv_oauth_profile  = iv_oauth_profile
       iv_resource_group = iv_resource_group ).
+  ENDMETHOD.
+
+
+  METHOD classify.
+    DATA(lv_response) = mo_client->post(
+      iv_path = '/v1/classify'
+      iv_json = |\{"text":{ /ui2/cl_json=>serialize( data = iv_text ) }\}| ).
+    /ui2/cl_json=>deserialize(
+      EXPORTING json = lv_response
+      CHANGING  data = rs_result ).
+    IF rs_result-label IS INITIAL.
+      RAISE EXCEPTION TYPE zcx_aicore
+        EXPORTING iv_text = |Unexpected response from Nemotron: { lv_response }|.
+    ENDIF.
   ENDMETHOD.
 
 

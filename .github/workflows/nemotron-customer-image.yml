@@ -1,0 +1,31 @@
+# Builds the per-customer Nemotron image (Nemotron 3 Nano 4B baked in + gateway.py) and publishes
+# ghcr.io/mariadcoleman/nemotron-customer-aicore:0.1. Runs when NemotronCustomer/ changes, or manually.
+name: Build Nemotron customer image
+
+on:
+  push:
+    paths: ["NemotronCustomer/**", ".github/workflows/nemotron-customer-image.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: NemotronCustomer
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/mariadcoleman/nemotron-customer-aicore:0.1
+            ghcr.io/mariadcoleman/nemotron-customer-aicore:sha-${{ github.sha }}
