@@ -28,5 +28,5 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            ghcr.io/mariadcoleman/tabpfn-aicore:0.1
+            ghcr.io/mariadcoleman/tabpfn-aicore:0.2
             ghcr.io/mariadcoleman/tabpfn-aicore:sha-${{ github.sha }}

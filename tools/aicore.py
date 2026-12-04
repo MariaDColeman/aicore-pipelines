@@ -27,6 +27,19 @@ Commands
   chat <deployment-id> "question"  ask a Nemotron deployment
   quota                            deployment/application/... quotas and current usage
   probe-plans [plans...]           test which resource plans actually get a machine (tiny TabPFN deployments)
+
+customer-specific deployments (one resource group per customer, see TabPFN/CUSTOMERS.md):
+  resource-groups                  list resource groups
+  create-rg <id> [--customer X]    create a resource group (lowercase letters, digits, hyphens)
+  object-stores                    list object store secrets in --rg
+  create-object-store --bucket B --region R [--prefix P] [--endpoint E] [--name default]
+                                   register an S3 bucket in --rg (keys read from AWS_ACCESS_KEY_ID /
+                                   AWS_SECRET_ACCESS_KEY env vars, never from the command line)
+  upload <local-file> <remote-path>  upload a file into --rg's "default" object store
+  artifacts                        list registered artifacts in --rg
+  register-artifact <name> <url> --scenario S [--kind model|dataset]
+  onboard-customer <rg> <folder>   upload folder's context.csv/meta.json, register, configure, deploy
+  test-customer <id>               score two sample rows against the customer's stored history
   raw GET|POST|PATCH|DELETE <path> [json]   any other API call, e.g. raw GET /v2/lm/scenarios
 """
 import argparse
@@ -170,14 +183,19 @@ def cmd_configs(ai, a):
     table(rows, ["name", "id", "scenarioId", "executableId", "params", "createdAt"])
 
 
-def cmd_create_config(ai, a):
-    bindings = []
-    for p in a.param or []:
+def _pairs(items, value_key):
+    out = []
+    for p in items or []:
         k, _, v = p.partition("=")
-        bindings.append({"key": k, "value": v})
+        out.append({"key": k, value_key: v})
+    return out
+
+
+def cmd_create_config(ai, a):
     pretty(ai.call("POST", "/v2/lm/configurations", {
         "name": a.name, "scenarioId": a.scenario, "executableId": a.executable,
-        "parameterBindings": bindings, "inputArtifactBindings": []}))
+        "parameterBindings": _pairs(a.param, "value"),
+        "inputArtifactBindings": _pairs(a.artifact, "artifactId")}))
 
 
 def cmd_deployments(ai, a):
@@ -233,6 +251,131 @@ def cmd_chat(ai, a):
     if msg.get("reasoning_content"):
         print("[reasoning]\n" + msg["reasoning_content"] + "\n[answer]")
     print(msg.get("content"))
+
+
+# --------------------------------------------------------------------------- customer-specific
+CUSTOMER_LABEL = "ext.ai.sap.com/customer"
+
+
+def cmd_resource_groups(ai, a):
+    rows = resources(ai.get("/v2/admin/resourceGroups", rg=False))
+    for r in rows:
+        r["labels"] = ",".join(f"{l['key'].split('/')[-1]}={l['value']}" for l in r.get("labels") or [])
+    table(rows, ["resourceGroupId", "status", "labels", "createdAt"])
+
+
+def create_rg(ai, rg_id, customer=None, wait_minutes=10):
+    existing = ai.call("GET", f"/v2/admin/resourceGroups/{rg_id}", rg=False, fatal=False)
+    if "_http_error" in existing:
+        body = {"resourceGroupId": rg_id}
+        if customer:
+            body["labels"] = [{"key": CUSTOMER_LABEL, "value": customer}]
+        ai.call("POST", "/v2/admin/resourceGroups", body, rg=False)
+        print(f"Resource group {rg_id} requested.")
+    deadline = time.time() + wait_minutes * 60
+    while True:
+        st = ai.get(f"/v2/admin/resourceGroups/{rg_id}", rg=False).get("status")
+        if st == "PROVISIONED":
+            print(f"Resource group {rg_id}: PROVISIONED")
+            return
+        if time.time() > deadline:
+            sys.exit(f"Resource group {rg_id} still {st} after {wait_minutes} min; check later with resource-groups")
+        print(f"  {rg_id}: {st} ...")
+        time.sleep(15)
+
+
+def cmd_create_rg(ai, a):
+    create_rg(ai, a.id, a.customer)
+
+
+def cmd_object_stores(ai, a):
+    table(resources(ai.get("/v2/admin/objectStoreSecrets")), ["name", "metadata"])
+
+
+def cmd_create_object_store(ai, a):
+    key_id, secret = os.environ.get("AWS_ACCESS_KEY_ID"), os.environ.get("AWS_SECRET_ACCESS_KEY")
+    if not key_id or not secret:
+        sys.exit("Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in the environment first (not as arguments).")
+    body = {"name": a.name, "type": "S3", "bucket": a.bucket, "region": a.region,
+            "endpoint": a.endpoint or f"s3.{a.region}.amazonaws.com", "pathPrefix": a.prefix or "",
+            "data": {"AWS_ACCESS_KEY_ID": key_id, "AWS_SECRET_ACCESS_KEY": secret}}
+    pretty(ai.call("POST", "/v2/admin/objectStoreSecrets", body))
+
+
+def upload_file(ai, local, remote):
+    """PUT into the resource group's "default" object store via AI Core (max ~100 MB). Returns ai:// URL."""
+    with open(local, "rb") as f:
+        data = f.read()
+    req = urllib.request.Request(
+        f"{ai.api_url}/v2/lm/dataset/files/{remote.lstrip('/')}?overwrite=true", data=data, method="PUT",
+        headers={"Authorization": f"Bearer {ai.token()}", "AI-Resource-Group": ai.rg,
+                 "Content-Type": "application/octet-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            resp = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        sys.exit(f"Upload of {local} failed: HTTP {e.code}\n{e.read().decode('utf-8', 'replace')}\n"
+                 "(Needs an object store secret named 'default' in this resource group: object-stores)")
+    print(f"  uploaded {local} -> {resp.get('url', remote)}")
+    return resp.get("url") or f"ai://default/{remote.lstrip('/')}"
+
+
+def cmd_upload(ai, a):
+    upload_file(ai, a.local, a.remote)
+
+
+def cmd_artifacts(ai, a):
+    table(resources(ai.get("/v2/lm/artifacts")), ["name", "id", "kind", "scenarioId", "url", "createdAt"])
+
+
+def register_artifact(ai, name, url, scenario, kind="dataset", description=""):
+    resp = ai.call("POST", "/v2/lm/artifacts", {"name": name, "kind": kind, "url": url,
+                                                 "scenarioId": scenario, "description": description})
+    print(f"  artifact {name} -> {resp.get('id')}")
+    return resp["id"]
+
+
+def cmd_register_artifact(ai, a):
+    register_artifact(ai, a.name, a.url, a.scenario, a.kind)
+
+
+def cmd_onboard_customer(ai, a):
+    """Resource group -> upload history -> artifact -> configuration -> deployment, for one customer."""
+    rg, folder = a.rg_id, a.folder
+    if not os.path.isfile(os.path.join(folder, "context.csv")):
+        sys.exit(f"{folder} has no context.csv")
+    create_rg(ai, rg, a.customer or rg)
+    ai.rg = rg  # everything below happens inside the customer's resource group
+    stores = [s["name"] for s in resources(ai.get("/v2/admin/objectStoreSecrets"))]
+    if "default" not in stores:
+        sys.exit(f"Resource group {rg} has no object store named 'default'. Create it first:\n"
+                 f"  python3 tools/aicore.py --rg {rg} create-object-store --bucket <bucket> --region us-gov-west-1 "
+                 f"--prefix customers/{rg}")
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    remote = f"tabpfn-context/{stamp}"
+    for f in ("context.csv", "meta.json"):
+        if os.path.isfile(os.path.join(folder, f)):
+            upload_file(ai, os.path.join(folder, f), f"{remote}/{f}")
+    url = f"ai://default/{remote}"
+    art = register_artifact(ai, f"{rg}-context-{stamp}", url, "tabpfn", "dataset",
+                            f"Customer history for {rg}, uploaded {stamp}")
+    cfg = ai.call("POST", "/v2/lm/configurations", {
+        "name": f"{rg}-tabpfn-{stamp}", "scenarioId": "tabpfn", "executableId": "tabpfn-serving-customer",
+        "parameterBindings": [{"key": "resourcePlan", "value": a.plan}],
+        "inputArtifactBindings": [{"key": "customerContext", "artifactId": art}]})
+    print(f"  configuration -> {cfg['id']}")
+    dep = ai.call("POST", "/v2/lm/deployments", {"configurationId": cfg["id"]})
+    print(f"  deployment -> {dep['id']}\n\nWatch it: python3 tools/aicore.py --rg {rg} status {dep['id']}\n"
+          f"Then:     python3 tools/aicore.py --rg {rg} test-customer {dep['id']}")
+
+
+def cmd_test_customer(ai, a):
+    base = deployment_url(ai, a.id)
+    pretty(ai.call("GET", "/v1/health", base=base))
+    body = {"columns": ["amount", "region", "days_late"],
+            "X": [[7200, "US", 2], [300, "EU", 40]]}
+    print("Rows: [7200, US, 2 days late]  and  [300, EU, 40 days late]")
+    pretty(ai.call("POST", "/v1/predict", body, base=base))
 
 
 QUOTA_KINDS = ["deployments", "executables", "applications", "repositories", "resourceGroups",
@@ -342,6 +485,7 @@ def main():
     sub.add_parser("configs").set_defaults(f=cmd_configs)
     s = sub.add_parser("create-config"); s.add_argument("name"); s.add_argument("scenario")
     s.add_argument("executable"); s.add_argument("-p", "--param", action="append", metavar="KEY=VALUE")
+    s.add_argument("-a", "--artifact", action="append", metavar="INPUT=ARTIFACT_ID")
     s.set_defaults(f=cmd_create_config)
     sub.add_parser("deployments").set_defaults(f=cmd_deployments)
     s = sub.add_parser("deploy"); s.add_argument("config"); s.set_defaults(f=cmd_deploy)
@@ -357,6 +501,22 @@ def main():
     s.add_argument("--minutes", type=float, default=12, help="how long to wait per plan (default 12)")
     s.add_argument("--keep", action="store_true", help="leave successful probe deployments running")
     s.set_defaults(f=cmd_probe_plans)
+    sub.add_parser("resource-groups").set_defaults(f=cmd_resource_groups)
+    s = sub.add_parser("create-rg"); s.add_argument("id"); s.add_argument("--customer")
+    s.set_defaults(f=cmd_create_rg)
+    sub.add_parser("object-stores").set_defaults(f=cmd_object_stores)
+    s = sub.add_parser("create-object-store"); s.add_argument("--name", default="default")
+    s.add_argument("--bucket", required=True); s.add_argument("--region", required=True)
+    s.add_argument("--prefix"); s.add_argument("--endpoint"); s.set_defaults(f=cmd_create_object_store)
+    s = sub.add_parser("upload"); s.add_argument("local"); s.add_argument("remote"); s.set_defaults(f=cmd_upload)
+    sub.add_parser("artifacts").set_defaults(f=cmd_artifacts)
+    s = sub.add_parser("register-artifact"); s.add_argument("name"); s.add_argument("url")
+    s.add_argument("--scenario", required=True); s.add_argument("--kind", default="dataset")
+    s.set_defaults(f=cmd_register_artifact)
+    s = sub.add_parser("onboard-customer"); s.add_argument("rg_id"); s.add_argument("folder")
+    s.add_argument("--customer"); s.add_argument("--plan", default="starter")
+    s.set_defaults(f=cmd_onboard_customer)
+    s = sub.add_parser("test-customer"); s.add_argument("id"); s.set_defaults(f=cmd_test_customer)
     s = sub.add_parser("raw"); s.add_argument("method"); s.add_argument("path"); s.add_argument("json", nargs="?")
     s.set_defaults(f=cmd_raw)
 

@@ -34,6 +34,8 @@ It only talks to your AI Core tenant, using the service key file you point it at
 | Ask Nemotron | `python3 aicore.py chat <id> "your question"` (add `--think` for reasoning) |
 | Quotas + current usage | `python3 aicore.py quota` |
 | Which resource plans really work | `python3 aicore.py probe-plans` (or e.g. `probe-plans basic basic.8x infer.s`) |
+| Customer-specific deployment | `python3 aicore.py onboard-customer <rg> <folder>` (see [../TabPFN/CUSTOMERS.md](../TabPFN/CUSTOMERS.md)) |
+| Run any command in a customer's resource group | add `--rg <customer>` before the command |
 | Anything else | `python3 aicore.py raw GET /v2/lm/scenarios` |
 
 Other resource group: add `--rg <name>` (default `default`).

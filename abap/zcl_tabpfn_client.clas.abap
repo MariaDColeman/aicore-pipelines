@@ -49,6 +49,20 @@ CLASS zcl_tabpfn_client DEFINITION
       RAISING
         zcx_aicore.
 
+    "! Customer-specific deployment (tabpfn-serving-customer): the labelled examples are the customer's
+    "! stored history on AI Core, so only the rows to score are sent. Pass the customer's resource group
+    "! to the constructor (iv_resource_group).
+    "! @parameter it_columns | Feature names, same names as the columns of the customer's context.csv
+    "! @parameter it_rows    | Rows to predict
+    METHODS score
+      IMPORTING
+        it_columns       TYPE string_table
+        it_rows          TYPE ty_rows
+      RETURNING
+        VALUE(rs_result) TYPE ty_result
+      RAISING
+        zcx_aicore.
+
     METHODS health
       RETURNING
         VALUE(rv_json) TYPE string
@@ -57,6 +71,15 @@ CLASS zcl_tabpfn_client DEFINITION
 
   PRIVATE SECTION.
     DATA mo_client TYPE REF TO zcl_aicore_client.
+
+    METHODS send
+      IMPORTING
+        iv_json          TYPE string
+        iv_expected_rows TYPE i
+      RETURNING
+        VALUE(rs_result) TYPE ty_result
+      RAISING
+        zcx_aicore.
 
     CLASS-METHODS json_string
       IMPORTING iv_value       TYPE string
@@ -96,13 +119,25 @@ CLASS zcl_tabpfn_client IMPLEMENTATION.
     lv_json = |{ lv_json },"train":\{"X":{ json_rows( it_train_rows ) },"y":{ json_string_list( it_train_y ) }\}|
            && |,"X":{ json_rows( it_rows ) }\}|.
 
-    DATA(lv_response) = mo_client->post( iv_path = '/v1/predict' iv_json = lv_json ).
+    rs_result = send( iv_json = lv_json iv_expected_rows = lines( it_rows ) ).
+  ENDMETHOD.
+
+
+  METHOD score.
+    rs_result = send(
+      iv_json          = |\{"columns":{ json_string_list( it_columns ) },"X":{ json_rows( it_rows ) }\}|
+      iv_expected_rows = lines( it_rows ) ).
+  ENDMETHOD.
+
+
+  METHOD send.
+    DATA(lv_response) = mo_client->post( iv_path = '/v1/predict' iv_json = iv_json ).
 
     /ui2/cl_json=>deserialize(
       EXPORTING json = lv_response
       CHANGING  data = rs_result ).
 
-    IF lines( rs_result-predictions ) <> lines( it_rows ).
+    IF lines( rs_result-predictions ) <> iv_expected_rows.
       RAISE EXCEPTION TYPE zcx_aicore
         EXPORTING iv_text = |Unexpected response from TabPFN: { lv_response }|.
     ENDIF.
